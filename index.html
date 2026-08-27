@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<title>FitTrack — Treino, Evolução e Composição Corporal</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏋️</text></svg>">
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap');
+  * { -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; background: #0F1115; min-height: 100%; }
+  .ft-display { font-family: 'Barlow Condensed', sans-serif; }
+  .ft-body { font-family: 'Inter', sans-serif; }
+  @keyframes ft-pop { 0% { transform: scale(0.85); opacity:0 } 60% { transform: scale(1.06); opacity:1 } 100% { transform: scale(1) } }
+  @keyframes ft-slide-up { 0% { transform: translateY(14px); opacity:0 } 100% { transform: translateY(0); opacity:1 } }
+  .ft-pop { animation: ft-pop 0.35s ease-out; }
+  .ft-slide { animation: ft-slide-up 0.28s ease-out; }
+  input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin:0; }
+  ::-webkit-scrollbar { display: none; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useMemo, useRef } = React;
+
+if (!window.structuredClone) {
+  window.structuredClone = (obj) => JSON.parse(JSON.stringify(obj));
+}
+
+/* ------------------------------------------------------------------ */
+/* PERSISTENCE (localStorage — works fully offline once downloaded)    */
+/* ------------------------------------------------------------------ */
+const STORAGE_KEY = "fittrack-data-v1";
+const LocalStore = {
+  get(key) {
+    try {
+      const v = localStorage.getItem(key);
+      return v ? JSON.parse(v) : null;
+    } catch (e) { return null; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+    catch (e) { console.error("storage set failed", e); return false; }
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/* DESIGN TOKENS                                                       */
+/* ------------------------------------------------------------------ */
+const C = {
+  bg: "#0F1115", surface: "#181B22", surfaceHi: "#20242D", border: "#2A2E38",
+  text: "#F5F6F8", textDim: "#9AA1AE", ember: "#FF6B35", emberDim: "#3D2318",
+  teal: "#2DD4A7", tealDim: "#123028", amber: "#FFC145", danger: "#FF5468",
+};
+
+/* ------------------------------------------------------------------ */
+/* ICONS (inline SVG + emoji — no external icon library needed)        */
+/* ------------------------------------------------------------------ */
+function Icon({ name, size = 18, color, strokeWidth = 2.4 }) {
+  const emojiMap = {
+    home: "🏠", dumbbell: "🏋️", "trending-up": "📈", history: "📊", user: "👤",
+    play: "▶️", flame: "🔥", clock: "⏱️", camera: "📷", moon: "🌙", zap: "⚡",
+    "alert-triangle": "⚠️", lock: "🔒", award: "🏆", calendar: "📅",
+  };
+  if (emojiMap[name]) {
+    return <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: size, height: size, fontSize: size * 0.9, lineHeight: 1 }}>{emojiMap[name]}</span>;
+  }
+  const p = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: color || "currentColor", strokeWidth, strokeLinecap: "round", strokeLinejoin: "round" };
+  switch (name) {
+    case "check": return <svg {...p}><polyline points="20 6 9 17 4 12" /></svg>;
+    case "x": return <svg {...p}><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>;
+    case "chevron-right": return <svg {...p}><polyline points="9 18 15 12 9 6" /></svg>;
+    case "chevron-left": return <svg {...p}><polyline points="15 18 9 12 15 6" /></svg>;
+    case "arrow-right": return <svg {...p}><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>;
+    case "plus": return <svg {...p}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>;
+    case "info": return <svg {...p}><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg>;
+    case "edit": return <svg {...p}><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg>;
+    case "download": return <svg {...p}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>;
+    case "upload": return <svg {...p}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>;
+    default: return null;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* DATA                                                                 */
+/* ------------------------------------------------------------------ */
+const ORDER = ["A", "B", "C"];
+
+const WORKOUTS = {
+  A: {
+    id: "A", name: "Treino A", subtitle: "Full Body — Base de força", estTime: 60,
+    warmup: "5–7 min de esteira ou bicicleta, seguidos de 1–2 séries leves do primeiro exercício.",
+    cardio: "5–10 minutos de caminhada na esteira.",
+    exercises: [
+      { id: "legpress", name: "Leg Press", icon: "🦵", sets: 3, reps: "8–12", rest: 105, rir: "3", focus: "Quadríceps, glúteos e posteriores", desc: "Controle a descida, mantenha os pés firmes na plataforma e evite perder o contato da lombar com o banco." },
+      { id: "supino", name: "Supino máquina ou halteres", icon: "🏋️", sets: 3, reps: "8–12", rest: 90, rir: "2–3", focus: "Peitoral, tríceps e deltoide anterior", desc: "Desça controlado até sentir leve alongamento no peito, sem travar os cotovelos no topo." },
+      { id: "puxada", name: "Puxada frontal", icon: "🤸", sets: 3, reps: "8–12", rest: 90, rir: "2–3", focus: "Costas e bíceps", desc: "Puxe a barra até a altura do queixo contraindo as escápulas, sem balançar o tronco." },
+      { id: "mesaflexora", name: "Mesa flexora", icon: "🦵", sets: 2, reps: "10–15", rest: 75, rir: "2", focus: "Posteriores de coxa", desc: "Flexione o joelho controladamente, sem levantar o quadril do banco." },
+      { id: "desenvolvimento", name: "Desenvolvimento de ombros", icon: "💪", sets: 2, reps: "8–12", rest: 75, rir: "2–3", focus: "Deltoides", desc: "Empurre o peso para cima sem hiperestender a lombar." },
+      { id: "tricepspolia", name: "Tríceps na polia", icon: "💪", sets: 2, reps: "10–15", rest: 60, rir: "2", focus: "Tríceps", desc: "Mantenha os cotovelos fixos ao lado do corpo durante o movimento." },
+      { id: "core", name: "Core (Pallof press)", icon: "🧘", sets: 2, reps: "10–15", rest: 60, rir: "2", focus: "Core e estabilidade", desc: "Resista à rotação do tronco mantendo o quadril parado." },
+    ],
+  },
+  B: {
+    id: "B", name: "Treino B", subtitle: "Pernas + Costas", estTime: 60,
+    warmup: "5–7 min de bicicleta ou esteira.",
+    cardio: "5–10 minutos.",
+    exercises: [
+      { id: "agachsmith", name: "Agachamento no Smith", icon: "🏋️", sets: 3, reps: "8–10", rest: 105, rir: "3", focus: "Quadríceps e glúteos", desc: "Desça até cerca de 90°, mantendo o peito aberto e os joelhos alinhados aos pés." },
+      { id: "remadamaquina", name: "Remada máquina", icon: "🚣", sets: 3, reps: "8–12", rest: 90, rir: "2–3", focus: "Costas", desc: "Puxe levando os cotovelos para trás, contraindo as escápulas." },
+      { id: "supinoinclinado", name: "Supino inclinado", icon: "🏋️", sets: 3, reps: "8–12", rest: 90, rir: "2", focus: "Peitoral superior", desc: "Controle a descida e evite arquear excessivamente a lombar." },
+      { id: "extensora", name: "Cadeira extensora", icon: "🦵", sets: 2, reps: "10–15", rest: 75, rir: "2", focus: "Quadríceps", desc: "Estenda o joelho sem travar bruscamente, controlando a volta." },
+      { id: "flexoraB", name: "Flexora", icon: "🦵", sets: 2, reps: "10–15", rest: 75, rir: "2", focus: "Posteriores de coxa", desc: "Flexione o joelho controladamente, sem tirar o quadril do banco." },
+      { id: "elevlateral", name: "Elevação lateral", icon: "💪", sets: 2, reps: "12–15", rest: 60, rir: "2", focus: "Deltoide lateral", desc: "Eleve os braços até a linha dos ombros, sem usar impulso." },
+      { id: "roscadireta", name: "Rosca direta/máquina", icon: "💪", sets: 2, reps: "10–15", rest: 60, rir: "2", focus: "Bíceps", desc: "Mantenha os cotovelos fixos, evitando balançar o tronco." },
+    ],
+  },
+  C: {
+    id: "C", name: "Treino C", subtitle: "Full Body + Condicionamento", estTime: 55,
+    warmup: "5 minutos de aquecimento geral.",
+    cardio: "8–10 minutos.",
+    exercises: [
+      { id: "legpressC", name: "Leg Press", icon: "🦵", sets: 3, reps: "10–12", rest: 90, rir: "2–3", focus: "Quadríceps, glúteos e posteriores", desc: "Controle a descida, mantenha os pés firmes na plataforma." },
+      { id: "puxadaC", name: "Puxada frontal", icon: "🤸", sets: 3, reps: "8–12", rest: 90, rir: "2", focus: "Costas e bíceps", desc: "Puxe a barra até a altura do queixo, contraindo as escápulas." },
+      { id: "chestpress", name: "Chest Press / Supino máquina", icon: "🏋️", sets: 3, reps: "8–12", rest: 90, rir: "2", focus: "Peitoral e tríceps", desc: "Empurre de forma controlada, sem travar os cotovelos no topo." },
+      { id: "terraromeno", name: "Levantamento terra romeno", icon: "🏋️", sets: 2, reps: "8–12", rest: 90, rir: "3", focus: "Posteriores e glúteos", alert: "Priorize aprender o movimento. Não busque carga máxima. Alternativa: Flexora, caso a execução não esteja confortável.", desc: "Mantenha a lombar neutra e desça a barra próxima às pernas." },
+      { id: "remadabaixa", name: "Remada baixa", icon: "🚣", sets: 2, reps: "10–12", rest: 75, rir: "2", focus: "Costas", desc: "Puxe levando os cotovelos para trás, mantendo o tronco estável." },
+      { id: "elevlateralC", name: "Elevação lateral", icon: "💪", sets: 2, reps: "12–15", rest: 60, rir: "2", focus: "Deltoide lateral", desc: "Eleve os braços até a linha dos ombros, sem impulso." },
+      { id: "panturrilha", name: "Panturrilha", icon: "🦵", sets: 2, reps: "12–15", rest: 60, rir: "2", focus: "Panturrilhas", desc: "Suba na ponta dos pés controladamente, pausando no topo." },
+    ],
+  },
+};
+
+const INTERMEDIATE_GOALS = [120, 115, 110, 105, 100];
+
+/* ------------------------------------------------------------------ */
+/* HELPERS                                                              */
+/* ------------------------------------------------------------------ */
+const todayISO = () => new Date().toISOString().slice(0, 10);
+const fmtBR = (iso) => { if (!iso) return "—"; const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
+const fmtShort = (iso) => { if (!iso) return "—"; const d = new Date(iso + "T12:00:00"); return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" }).toUpperCase().replace(".", ""); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function isoWeekKey(dateStr) {
+  const d = new Date(dateStr + "T12:00:00");
+  const day = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - day + 3);
+  const firstThursday = new Date(d.getFullYear(), 0, 4);
+  const week = 1 + Math.round(((d - firstThursday) / 86400000 - 3 + ((firstThursday.getDay() + 6) % 7)) / 7);
+  return `${d.getFullYear()}-W${week}`;
+}
+
+function monthMatrix(year, month) {
+  const first = new Date(year, month, 1);
+  const startOffset = (first.getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < startOffset; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
+}
+
+function resizeImage(file, maxW = 480) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("read fail"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxW / img.width);
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width * scale;
+        canvas.height = img.height * scale;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.75));
+      };
+      img.onerror = () => reject(new Error("img fail"));
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function downloadJSON(obj, filename) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+const DEFAULT_STATE = {
+  profile: { name: "", startWeight: 122, goalWeight: 100, startDate: todayISO() },
+  sessions: [], bodyLog: [], checkins: [], photos: [],
+};
+
+/* ------------------------------------------------------------------ */
+/* SMALL UI PRIMITIVES                                                  */
+/* ------------------------------------------------------------------ */
+function Card({ children, className = "", style = {} }) {
+  return <div className={`rounded-3xl p-5 ${className}`} style={{ background: C.surface, border: `1px solid ${C.border}`, ...style }}>{children}</div>;
+}
+
+function Button({ children, onClick, variant = "primary", className = "", disabled, icon }) {
+  const styles = {
+    primary: { background: C.ember, color: "#0F1115" },
+    secondary: { background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` },
+    ghost: { background: "transparent", color: C.textDim },
+    teal: { background: C.teal, color: "#0F1115" },
+  };
+  return (
+    <button onClick={onClick} disabled={disabled}
+      className={`ft-body font-semibold rounded-2xl px-5 py-3.5 flex items-center justify-center gap-2 transition-transform active:scale-95 ${disabled ? "opacity-40" : ""} ${className}`}
+      style={styles[variant]}>
+      {icon && <Icon name={icon} size={18} strokeWidth={2.5} />}
+      {children}
+    </button>
+  );
+}
+
+function Modal({ onClose, children, title }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center" style={{ background: "rgba(0,0,0,0.6)" }} onClick={onClose}>
+      <div className="ft-slide w-full max-w-md rounded-t-3xl p-6 max-h-[85vh] overflow-y-auto" style={{ background: C.surface, border: `1px solid ${C.border}` }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="ft-display text-2xl font-bold" style={{ color: C.text }}>{title}</h3>
+          <button onClick={onClose} style={{ color: C.textDim }}><Icon name="x" size={22} /></button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function ProgressBar({ pct }) {
+  return (
+    <div className="relative h-3 rounded-full mt-1" style={{ background: C.surfaceHi }}>
+      <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${C.ember}, ${C.teal})`, transition: "width .5s ease" }} />
+      <div className="absolute rounded-full ft-pop" style={{ left: `calc(${pct}% - 9px)`, top: "-6px", width: 24, height: 24, background: C.teal, border: `3px solid ${C.bg}`, boxShadow: `0 0 12px ${C.teal}`, transition: "left .5s ease" }} />
+    </div>
+  );
+}
+
+function EmptyState({ iconName, title, sub }) {
+  return (
+    <div className="flex flex-col items-center justify-center text-center py-10 gap-2">
+      <Icon name={iconName} size={30} color={C.textDim} />
+      <p className="ft-body font-semibold" style={{ color: C.text }}>{title}</p>
+      {sub && <p className="ft-body text-sm" style={{ color: C.textDim }}>{sub}</p>}
+    </div>
+  );
+}
+
+function SimpleLineChart({ data }) {
+  const w = 320, h = 170, pad = 26;
+  const values = data.map((d) => d.weight);
+  const min = Math.min(...values), max = Math.max(...values);
+  const range = (max - min) || 1;
+  const stepX = (w - pad * 2) / (Math.max(data.length - 1, 1));
+  const points = data.map((d, i) => {
+    const x = pad + i * stepX;
+    const y = pad + (h - pad * 2) * (1 - (d.weight - min) / range);
+    return [x, y];
+  });
+  const pathD = points.map((p, i) => (i === 0 ? "M" : "L") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={180} preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor={C.ember} />
+          <stop offset="100%" stopColor={C.teal} />
+        </linearGradient>
+      </defs>
+      {[0, 0.25, 0.5, 0.75, 1].map((f, i) => (
+        <line key={i} x1={pad} x2={w - pad} y1={pad + (h - pad * 2) * f} y2={pad + (h - pad * 2) * f} stroke={C.border} strokeWidth="1" />
+      ))}
+      <path d={pathD} fill="none" stroke="url(#lineGrad)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      {points.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r="3" fill={C.ember} />)}
+      <text x={pad} y={h - 6} fontSize="9" fill={C.textDim}>{data[0].date}</text>
+      <text x={w - pad} y={h - 6} fontSize="9" fill={C.textDim} textAnchor="end">{data[data.length - 1].date}</text>
+      <text x={pad} y={pad - 8} fontSize="9" fill={C.textDim}>{max.toFixed(1)} kg</text>
+      <text x={pad} y={h - pad + 14} fontSize="9" fill={C.textDim}>{min.toFixed(1)} kg</text>
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* RIR INFO MODAL                                                       */
+/* ------------------------------------------------------------------ */
+function RIRModal({ onClose }) {
+  const rows = [
+    ["3", "Você conseguiria fazer mais 3 repetições."],
+    ["2", "Você conseguiria fazer mais 2 repetições."],
+    ["1", "Você conseguiria fazer mais 1 repetição."],
+    ["0", "Falha — não conseguiria fazer mais nenhuma."],
+  ];
+  return (
+    <Modal title="O que é RIR?" onClose={onClose}>
+      <p className="ft-body text-sm mb-4" style={{ color: C.textDim }}>
+        RIR significa <strong style={{ color: C.text }}>Repetições em Reserva</strong> — quantas repetições a mais você conseguiria fazer antes de falhar.
+      </p>
+      <div className="flex flex-col gap-2 mb-4">
+        {rows.map(([n, t]) => (
+          <div key={n} className="flex items-center gap-3 rounded-2xl p-3" style={{ background: C.surfaceHi }}>
+            <div className="ft-display font-bold text-lg w-9 h-9 rounded-full flex items-center justify-center" style={{ background: C.emberDim, color: C.ember }}>{n}</div>
+            <p className="ft-body text-sm" style={{ color: C.text }}>{t}</p>
+          </div>
+        ))}
+      </div>
+      <div className="rounded-2xl p-3" style={{ background: C.tealDim }}>
+        <p className="ft-body text-sm font-medium" style={{ color: C.teal }}>Não precisa treinar até a falha. Foque na técnica. 🎯</p>
+      </div>
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* MAIN APP                                                             */
+/* ------------------------------------------------------------------ */
+function App() {
+  const [data, setData] = useState(DEFAULT_STATE);
+  const [loaded, setLoaded] = useState(false);
+  const [tab, setTab] = useState("home");
+  const [activeSessionId, setActiveSessionId] = useState(null);
+  const [exIndex, setExIndex] = useState(0);
+  const [screen, setScreen] = useState("workoutHome");
+  const [introType, setIntroType] = useState(null);
+  const [showRIR, setShowRIR] = useState(false);
+  const [restTimer, setRestTimer] = useState(null);
+  const [toast, setToast] = useState(null);
+  const saveTimeout = useRef(null);
+
+  useEffect(() => {
+    const saved = LocalStore.get(STORAGE_KEY);
+    if (saved) {
+      setData({ ...DEFAULT_STATE, ...saved, profile: { ...DEFAULT_STATE.profile, ...(saved.profile || {}) } });
+    }
+    setLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!loaded) return;
+    if (saveTimeout.current) clearTimeout(saveTimeout.current);
+    saveTimeout.current = setTimeout(() => { LocalStore.set(STORAGE_KEY, data); }, 300);
+    return () => clearTimeout(saveTimeout.current);
+  }, [data, loaded]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const update = (fn) => setData((prev) => fn(structuredClone(prev)));
+
+  const completedSessions = useMemo(() => data.sessions.filter((s) => s.status === "completed"), [data.sessions]);
+
+  const nextWorkoutType = useMemo(() => {
+    if (completedSessions.length === 0) return "A";
+    const last = completedSessions[completedSessions.length - 1];
+    const idx = ORDER.indexOf(last.workoutType);
+    return ORDER[(idx + 1) % 3];
+  }, [completedSessions]);
+
+  const currentWeight = useMemo(() => {
+    if (data.bodyLog.length === 0) return data.profile.startWeight;
+    return [...data.bodyLog].sort((a, b) => a.date.localeCompare(b.date)).slice(-1)[0].weight;
+  }, [data.bodyLog, data.profile.startWeight]);
+
+  const goalPct = useMemo(() => {
+    const { startWeight, goalWeight } = data.profile;
+    if (startWeight === goalWeight) return 100;
+    return clamp(((startWeight - currentWeight) / (startWeight - goalWeight)) * 100, 0, 100);
+  }, [currentWeight, data.profile]);
+
+  const weekCount = useMemo(() => {
+    const key = isoWeekKey(todayISO());
+    return completedSessions.filter((s) => isoWeekKey(s.date) === key).length;
+  }, [completedSessions]);
+
+  const activeSession = useMemo(() => data.sessions.find((s) => s.id === activeSessionId) || null, [data.sessions, activeSessionId]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    const inProgress = data.sessions.find((s) => s.status === "in_progress");
+    if (inProgress) { setActiveSessionId(inProgress.id); setTab("workout"); setScreen("session"); }
+  }, [loaded]); // eslint-disable-line
+
+  function startSession(type) {
+    const template = WORKOUTS[type];
+    const session = {
+      id: Date.now().toString(), workoutType: type, date: todayISO(),
+      startTime: new Date().toISOString(), endTime: null, status: "in_progress", cardioMin: "",
+      exercises: template.exercises.map((ex) => ({
+        exerciseId: ex.id, sets: Array.from({ length: ex.sets }, () => ({ load: "", reps: "", done: false })),
+        skipped: false, skipReason: "",
+      })),
+    };
+    update((d) => { d.sessions.push(session); return d; });
+    setActiveSessionId(session.id); setExIndex(0); setScreen("session");
+  }
+
+  function findLastCompletedFor(exerciseId, beforeSessionId) {
+    const list = completedSessions.filter((s) => s.id !== beforeSessionId);
+    for (let i = list.length - 1; i >= 0; i--) {
+      const found = list[i].exercises.find((e) => e.exerciseId === exerciseId && !e.skipped);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function markSet(exI, setI, load, reps) {
+    update((d) => { const s = d.sessions.find((x) => x.id === activeSessionId); s.exercises[exI].sets[setI] = { load, reps, done: true }; return d; });
+  }
+  function updateSetField(exI, setI, field, value) {
+    update((d) => { const s = d.sessions.find((x) => x.id === activeSessionId); s.exercises[exI].sets[setI][field] = value; return d; });
+  }
+  function skipExercise(exI, reason) {
+    update((d) => { const s = d.sessions.find((x) => x.id === activeSessionId); s.exercises[exI].skipped = true; s.exercises[exI].skipReason = reason || ""; return d; });
+  }
+  function finishSession(cardioMin) {
+    update((d) => { const s = d.sessions.find((x) => x.id === activeSessionId); s.status = "completed"; s.endTime = new Date().toISOString(); s.cardioMin = cardioMin; return d; });
+    setScreen("complete");
+  }
+  function goHome() { setActiveSessionId(null); setScreen("workoutHome"); setTab("home"); }
+  function addBodyEntry(entry) {
+    update((d) => {
+      const idx = d.bodyLog.findIndex((b) => b.date === entry.date);
+      if (idx >= 0) d.bodyLog[idx] = { ...d.bodyLog[idx], ...entry }; else d.bodyLog.push(entry);
+      d.bodyLog.sort((a, b) => a.date.localeCompare(b.date)); return d;
+    });
+  }
+  function addCheckin(c) { update((d) => { d.checkins.push(c); return d; }); }
+  function addPhoto(p) { update((d) => { d.photos.push(p); return d; }); }
+  function updateProfile(p) { update((d) => { d.profile = { ...d.profile, ...p }; return d; }); }
+  function restoreBackup(obj) { setData({ ...DEFAULT_STATE, ...obj, profile: { ...DEFAULT_STATE.profile, ...(obj.profile || {}) } }); }
+
+  if (!loaded) {
+    return <div className="w-full h-full flex items-center justify-center" style={{ background: C.bg, minHeight: "100vh" }}><p className="ft-body" style={{ color: C.textDim }}>Carregando...</p></div>;
+  }
+
+  return (
+    <div className="w-full ft-body" style={{ background: C.bg, minHeight: "100vh", maxWidth: 480, margin: "0 auto", position: "relative" }}>
+      {showRIR && <RIRModal onClose={() => setShowRIR(false)} />}
+      {toast && (
+        <div className="fixed left-1/2 z-50 ft-pop" style={{ top: 16, transform: "translateX(-50%)" }}>
+          <div className="rounded-2xl px-4 py-2.5 ft-body text-sm font-semibold" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}`, boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>{toast}</div>
+        </div>
+      )}
+
+      <div className="pb-24 px-4 pt-6 min-h-[600px]">
+        {tab === "home" && (
+          <HomeScreen profile={data.profile} currentWeight={currentWeight} goalPct={goalPct}
+            nextWorkoutType={nextWorkoutType} weekCount={weekCount}
+            onStartWorkout={() => { setTab("workout"); setIntroType(nextWorkoutType); setScreen("intro"); }}
+            completedSessions={completedSessions} />
+        )}
+        {tab === "workout" && (
+          <WorkoutFlow screen={screen} setScreen={setScreen} introType={introType} setIntroType={setIntroType}
+            nextWorkoutType={nextWorkoutType} activeSession={activeSession} exIndex={exIndex} setExIndex={setExIndex}
+            startSession={startSession} markSet={markSet} updateSetField={updateSetField} skipExercise={skipExercise}
+            finishSession={finishSession} findLastCompletedFor={findLastCompletedFor} setShowRIR={setShowRIR}
+            restTimer={restTimer} setRestTimer={setRestTimer} goHome={goHome} setToast={setToast} setTab={setTab} />
+        )}
+        {tab === "progress" && (
+          <ProgressScreen data={data} currentWeight={currentWeight} goalPct={goalPct}
+            addBodyEntry={addBodyEntry} addPhoto={addPhoto} setToast={setToast} />
+        )}
+        {tab === "history" && <HistoryScreen sessions={data.sessions} />}
+        {tab === "profile" && (
+          <ProfileScreen profile={data.profile} updateProfile={updateProfile} currentWeight={currentWeight}
+            weekCount={weekCount} completedSessions={completedSessions} checkins={data.checkins} addCheckin={addCheckin}
+            setToast={setToast} fullData={data} restoreBackup={restoreBackup} />
+        )}
+      </div>
+
+      <BottomNav tab={tab} setTab={(t) => { setTab(t); if (t === "workout" && screen !== "session" && screen !== "exercise" && screen !== "complete") setScreen("workoutHome"); }} hasActive={!!activeSession} />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* BOTTOM NAV                                                           */
+/* ------------------------------------------------------------------ */
+function BottomNav({ tab, setTab, hasActive }) {
+  const items = [
+    { id: "home", label: "Início", icon: "home" },
+    { id: "workout", label: "Treino", icon: "dumbbell" },
+    { id: "progress", label: "Progresso", icon: "trending-up" },
+    { id: "history", label: "Histórico", icon: "history" },
+    { id: "profile", label: "Perfil", icon: "user" },
+  ];
+  return (
+    <div className="fixed bottom-0 left-1/2 w-full max-w-[480px]" style={{ transform: "translateX(-50%)" }}>
+      <div className="flex justify-around items-center px-2 py-3" style={{ background: C.surface, borderTop: `1px solid ${C.border}` }}>
+        {items.map((it) => {
+          const active = tab === it.id;
+          return (
+            <button key={it.id} onClick={() => setTab(it.id)} className="flex flex-col items-center gap-1 relative px-2">
+              {it.id === "workout" && hasActive && <span className="absolute -top-1 right-1 w-2 h-2 rounded-full" style={{ background: C.ember }} />}
+              <Icon name={it.icon} size={20} color={active ? C.ember : C.textDim} />
+              <span className="text-[10px] font-semibold" style={{ color: active ? C.ember : C.textDim }}>{it.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* HOME SCREEN                                                          */
+/* ------------------------------------------------------------------ */
+function HomeScreen({ profile, currentWeight, goalPct, nextWorkoutType, weekCount, onStartWorkout, completedSessions }) {
+  const w = WORKOUTS[nextWorkoutType];
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <h1 className="ft-display text-3xl font-extrabold" style={{ color: C.text }}>Olá{profile.name ? `, ${profile.name}` : ""}! 👋</h1>
+        <p className="text-sm mt-0.5" style={{ color: C.textDim }}>Vamos manter a consistência hoje?</p>
+      </div>
+
+      <Card>
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-xs font-bold tracking-wide uppercase" style={{ color: C.textDim }}>Progresso</span>
+          <Icon name="trending-up" size={16} color={C.teal} />
+        </div>
+        <div className="flex items-end justify-between mt-2">
+          <div>
+            <p className="ft-display text-4xl font-extrabold" style={{ color: C.text }}>{currentWeight}<span className="text-lg font-semibold" style={{ color: C.textDim }}> kg</span></p>
+            <p className="text-xs" style={{ color: C.textDim }}>peso atual</p>
+          </div>
+          <div className="text-right">
+            <p className="ft-display text-2xl font-bold" style={{ color: C.teal }}>{profile.goalWeight} kg</p>
+            <p className="text-xs" style={{ color: C.textDim }}>objetivo</p>
+          </div>
+        </div>
+        <ProgressBar pct={goalPct} />
+        <div className="flex justify-between mt-2 text-xs" style={{ color: C.textDim }}>
+          <span>{profile.startWeight} kg</span><span>{profile.goalWeight} kg</span>
+        </div>
+        <p className="text-sm font-semibold mt-3" style={{ color: C.ember }}>Você já percorreu {goalPct.toFixed(0)}% do caminho 🔥</p>
+      </Card>
+
+      <Card>
+        <div className="flex items-center justify-between mb-3">
+          <span className="text-xs font-bold tracking-wide uppercase" style={{ color: C.textDim }}>Próximo treino</span>
+          <Icon name="flame" size={16} color={C.ember} />
+        </div>
+        <div className="flex items-center gap-3 mb-4">
+          <div className="w-14 h-14 rounded-2xl flex items-center justify-center ft-display font-extrabold text-2xl" style={{ background: C.emberDim, color: C.ember }}>{w.id}</div>
+          <div>
+            <p className="ft-display text-xl font-bold" style={{ color: C.text }}>{w.name}</p>
+            <p className="text-sm" style={{ color: C.textDim }}>{w.subtitle}</p>
+          </div>
+        </div>
+        <div className="flex gap-4 mb-4 text-sm" style={{ color: C.textDim }}>
+          <span className="flex items-center gap-1"><Icon name="clock" size={14} /> ~{w.estTime} min</span>
+          <span className="flex items-center gap-1"><Icon name="dumbbell" size={14} /> {w.exercises.length} exercícios</span>
+        </div>
+        <Button onClick={onStartWorkout} icon="play" className="w-full">COMEÇAR TREINO</Button>
+      </Card>
+
+      <div className="grid grid-cols-2 gap-3">
+        <Card className="!p-4">
+          <div className="flex items-center gap-2 mb-1"><Icon name="flame" size={16} color={C.ember} /><span className="text-xs font-bold uppercase" style={{ color: C.textDim }}>Consistência</span></div>
+          <p className="ft-display text-2xl font-extrabold" style={{ color: C.text }}>{weekCount}/3</p>
+          <p className="text-xs" style={{ color: C.textDim }}>treinos esta semana</p>
+        </Card>
+        <Card className="!p-4">
+          <div className="flex items-center gap-2 mb-1"><Icon name="award" size={16} color={C.teal} /><span className="text-xs font-bold uppercase" style={{ color: C.textDim }}>Total</span></div>
+          <p className="ft-display text-2xl font-extrabold" style={{ color: C.text }}>{completedSessions.length}</p>
+          <p className="text-xs" style={{ color: C.textDim }}>treinos concluídos</p>
+        </Card>
+      </div>
+
+      <Card style={{ background: C.tealDim, border: `1px solid ${C.teal}33` }}>
+        <p className="text-sm font-semibold" style={{ color: C.teal }}>💬 Seu primeiro objetivo não é chegar aos {profile.goalWeight} kg. É se tornar alguém que treina consistentemente 3x por semana.</p>
+      </Card>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* WORKOUT FLOW                                                         */
+/* ------------------------------------------------------------------ */
+function WorkoutFlow(props) {
+  const { screen, activeSession } = props;
+  if (activeSession && activeSession.status === "in_progress" && screen !== "exercise" && screen !== "complete") {
+    return <SessionOverview {...props} />;
+  }
+  if (screen === "intro") return <WorkoutIntro {...props} />;
+  if (screen === "exercise") return <ExerciseDetail {...props} />;
+  if (screen === "complete") return <SessionComplete {...props} />;
+  return <WorkoutHome {...props} />;
+}
+
+function WorkoutHome({ nextWorkoutType, setIntroType, setScreen }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <h1 className="ft-display text-3xl font-extrabold" style={{ color: C.text }}>Treino 🏋️</h1>
+      {ORDER.map((key) => {
+        const w = WORKOUTS[key];
+        const isNext = key === nextWorkoutType;
+        return (
+          <Card key={key} className={isNext ? "ft-pop" : ""} style={isNext ? { border: `1.5px solid ${C.ember}` } : {}}>
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-12 h-12 rounded-xl flex items-center justify-center ft-display font-extrabold text-xl" style={{ background: isNext ? C.emberDim : C.surfaceHi, color: isNext ? C.ember : C.textDim }}>{w.id}</div>
+              <div className="flex-1">
+                <p className="ft-display text-lg font-bold" style={{ color: C.text }}>{w.name}</p>
+                <p className="text-xs" style={{ color: C.textDim }}>{w.subtitle}</p>
+              </div>
+              {isNext && <span className="text-[10px] font-bold px-2 py-1 rounded-full" style={{ background: C.emberDim, color: C.ember }}>PRÓXIMO</span>}
+            </div>
+            <div className="flex gap-4 mb-3 text-xs" style={{ color: C.textDim }}>
+              <span className="flex items-center gap-1"><Icon name="clock" size={12} /> ~{w.estTime} min</span>
+              <span className="flex items-center gap-1"><Icon name="dumbbell" size={12} /> {w.exercises.length} exercícios</span>
+            </div>
+            <Button variant={isNext ? "primary" : "secondary"} className="w-full" onClick={() => { setIntroType(key); setScreen("intro"); }}>Ver treino</Button>
+          </Card>
+        );
+      })}
+      <Card style={{ opacity: 0.6 }}>
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 rounded-xl flex items-center justify-center" style={{ background: C.surfaceHi }}><Icon name="lock" size={20} color={C.textDim} /></div>
+          <div>
+            <p className="ft-display text-lg font-bold" style={{ color: C.text }}>Treino D — Em breve</p>
+            <p className="text-xs" style={{ color: C.textDim }}>Depois de 4–8 semanas podemos avaliar a inclusão de um quarto treino.</p>
+          </div>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function WorkoutIntro({ introType, setScreen, startSession }) {
+  const w = WORKOUTS[introType];
+  return (
+    <div className="flex flex-col gap-4">
+      <button onClick={() => setScreen("workoutHome")} className="flex items-center gap-1 text-sm" style={{ color: C.textDim }}><Icon name="chevron-left" size={16} /> Voltar</button>
+      <div className="text-center py-2"><h1 className="ft-display text-2xl font-extrabold" style={{ color: C.text }}>Vamos começar?</h1></div>
+      <Card className="text-center">
+        <p className="text-4xl mb-2">🏋️</p>
+        <p className="ft-display text-2xl font-bold" style={{ color: C.text }}>Treino {w.id}</p>
+        <p className="text-sm mb-4" style={{ color: C.textDim }}>{w.subtitle}</p>
+        <div className="flex justify-center gap-6 mb-2 text-sm" style={{ color: C.textDim }}>
+          <span className="flex items-center gap-1"><Icon name="clock" size={14} /> {w.estTime} minutos</span>
+          <span className="flex items-center gap-1"><Icon name="dumbbell" size={14} /> {w.exercises.length} exercícios</span>
+        </div>
+      </Card>
+      <Card>
+        <p className="text-xs font-bold uppercase mb-1" style={{ color: C.textDim }}>Aquecimento</p>
+        <p className="text-sm" style={{ color: C.text }}>{w.warmup}</p>
+      </Card>
+      <div className="flex flex-col gap-2">
+        {w.exercises.map((ex, i) => (
+          <div key={ex.id} className="flex items-center gap-3 rounded-2xl p-3" style={{ background: C.surface, border: `1px solid ${C.border}` }}>
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center text-lg" style={{ background: C.surfaceHi }}>{ex.icon}</div>
+            <div className="flex-1">
+              <p className="text-sm font-semibold" style={{ color: C.text }}>{i + 1}. {ex.name}</p>
+              <p className="text-xs" style={{ color: C.textDim }}>{ex.sets}× {ex.reps} · RIR {ex.rir}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+      <Button onClick={() => startSession(introType)} icon="play" className="w-full">FAZER CHECK-IN</Button>
+    </div>
+  );
+}
+
+function SessionOverview({ activeSession, setExIndex, setScreen }) {
+  const w = WORKOUTS[activeSession.workoutType];
+  const doneCount = activeSession.exercises.filter((e) => e.skipped || e.sets.every((s) => s.done)).length;
+  const pct = Math.round((doneCount / w.exercises.length) * 100);
+  const firstIncomplete = activeSession.exercises.findIndex((e) => !e.skipped && !e.sets.every((s) => s.done));
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <p className="text-xs font-bold uppercase" style={{ color: C.textDim }}>Treino {w.id}</p>
+        <h1 className="ft-display text-2xl font-extrabold" style={{ color: C.text }}>{w.subtitle}</h1>
+        <p className="text-sm mt-1" style={{ color: C.textDim }}>{doneCount} de {w.exercises.length} exercícios</p>
+        <div className="h-2 rounded-full mt-2" style={{ background: C.surfaceHi }}>
+          <div className="h-2 rounded-full" style={{ width: `${pct}%`, background: C.ember, transition: "width .4s" }} />
+        </div>
+      </div>
+      <div className="flex flex-col gap-2">
+        {w.exercises.map((ex, i) => {
+          const state = activeSession.exercises[i];
+          const complete = state.skipped || state.sets.every((s) => s.done);
+          const isCurrent = i === firstIncomplete;
+          return (
+            <button key={ex.id} onClick={() => { setExIndex(i); setScreen("exercise"); }} className="flex items-center gap-3 rounded-2xl p-3 text-left"
+              style={{ background: isCurrent ? C.emberDim : C.surface, border: `1px solid ${isCurrent ? C.ember + "55" : C.border}` }}>
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center text-lg" style={{ background: C.surfaceHi }}>
+                {complete ? <Icon name="check" size={18} color={C.teal} /> : ex.icon}
+              </div>
+              <div className="flex-1">
+                <p className="text-sm font-semibold" style={{ color: C.text }}>{ex.name}</p>
+                <p className="text-xs" style={{ color: C.textDim }}>{state.skipped ? "Pulado" : `${ex.sets}× ${ex.reps} · RIR ${ex.rir}`}</p>
+              </div>
+              {isCurrent && <Icon name="arrow-right" size={18} color={C.ember} />}
+              {!isCurrent && !complete && <Icon name="chevron-right" size={18} color={C.textDim} />}
+            </button>
+          );
+        })}
+      </div>
+      {doneCount === w.exercises.length && <Button onClick={() => setScreen("complete")} icon="check" className="w-full">FINALIZAR TREINO</Button>}
+    </div>
+  );
+}
+
+function ExerciseDetail({ activeSession, exIndex, setExIndex, markSet, updateSetField, skipExercise, findLastCompletedFor, setShowRIR, restTimer, setRestTimer, setScreen, setToast }) {
+  const w = WORKOUTS[activeSession.workoutType];
+  const exTemplate = w.exercises[exIndex];
+  const exState = activeSession.exercises[exIndex];
+  const [showSkip, setShowSkip] = useState(false);
+  const [skipReason, setSkipReason] = useState("");
+  const isLastExercise = exIndex === w.exercises.length - 1;
+  const allDone = exState.skipped || exState.sets.every((s) => s.done);
+  const previous = findLastCompletedFor(exTemplate.id, activeSession.id);
+
+  useEffect(() => {
+    if (!restTimer) return;
+    if (restTimer.seconds <= 0) return;
+    const t = setTimeout(() => setRestTimer((r) => (r ? { ...r, seconds: r.seconds - 1 } : r)), 1000);
+    return () => clearTimeout(t);
+  }, [restTimer, setRestTimer]);
+
+  function handleMark(setI) {
+    const set = exState.sets[setI];
+    if (!set.load || !set.reps) return;
+    if (previous && previous.sets[setI] && previous.sets[setI].load) {
+      const prevLoad = parseFloat(previous.sets[setI].load);
+      const newLoad = parseFloat(set.load);
+      if (prevLoad > 0 && newLoad > prevLoad * 1.15) setToast("Você aumentou bastante a carga. Confirme se a execução continua confortável. ⚠️");
+    }
+    markSet(exIndex, setI, set.load, set.reps);
+    const isLastSet = setI === exState.sets.length - 1;
+    if (!isLastSet) setRestTimer({ seconds: exTemplate.rest, total: exTemplate.rest });
+  }
+
+  function goNext() {
+    setRestTimer(null);
+    if (isLastExercise) setScreen("session"); else { setExIndex(exIndex + 1); setScreen("exercise"); }
+  }
+
+  const perfMsg = useMemo(() => {
+    if (!allDone || exState.skipped || !previous) return null;
+    const prevTotal = previous.sets.reduce((a, s) => a + (parseFloat(s.reps) || 0), 0);
+    const curTotal = exState.sets.reduce((a, s) => a + (parseFloat(s.reps) || 0), 0);
+    const topRange = exTemplate.reps.split("–")[1] || exTemplate.reps;
+    const allAtTop = exState.sets.every((s) => parseFloat(s.reps) >= parseFloat(topRange));
+    if (allAtTop) return { text: `Boa! Você atingiu o topo da faixa de repetições (${topRange}). Na próxima sessão, avalie aumentar um pouco a carga mantendo boa técnica.` };
+    if (curTotal > prevTotal) return { text: "Você melhorou sua performance! 📈" };
+    return null;
+  }, [allDone, exState, previous, exTemplate]);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <button onClick={() => setScreen("session")} className="flex items-center gap-1 text-sm" style={{ color: C.textDim }}><Icon name="chevron-left" size={16} /> Ver treino completo</button>
+      <div className="text-center">
+        <div className="w-24 h-24 mx-auto rounded-3xl flex items-center justify-center text-5xl mb-3" style={{ background: C.surfaceHi }}>{exTemplate.icon}</div>
+        <h1 className="ft-display text-2xl font-extrabold" style={{ color: C.text }}>{exTemplate.name}</h1>
+        <p className="text-xs mt-1" style={{ color: C.textDim }}>{exTemplate.focus}</p>
+      </div>
+      <Card><p className="text-sm" style={{ color: C.text }}>{exTemplate.desc}</p></Card>
+      {exTemplate.alert && (
+        <Card style={{ background: `${C.amber}18`, border: `1px solid ${C.amber}55` }}>
+          <div className="flex items-start gap-2">
+            <Icon name="alert-triangle" size={16} color={C.amber} />
+            <p className="text-xs font-medium" style={{ color: C.amber }}>{exTemplate.alert}</p>
+          </div>
+        </Card>
+      )}
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-bold uppercase" style={{ color: C.textDim }}>RIR {exTemplate.rir}</span>
+        <button onClick={() => setShowRIR(true)} style={{ color: C.textDim }}><Icon name="info" size={14} /></button>
+        <span className="text-xs" style={{ color: C.textDim }}>· Descanso {exTemplate.rest}s</span>
+      </div>
+      {previous && (
+        <Card className="!py-3">
+          <p className="text-xs font-bold uppercase mb-1" style={{ color: C.textDim }}>Sessão anterior</p>
+          <p className="text-sm" style={{ color: C.text }}>{previous.sets.map((s) => `${s.load || "—"}kg×${s.reps || "—"}`).join(" / ")}</p>
+        </Card>
+      )}
+      {!exState.skipped && exState.sets.map((s, i) => (
+        <Card key={i} className={s.done ? "" : "ft-slide"} style={s.done ? { opacity: 0.55 } : {}}>
+          <p className="text-xs font-bold uppercase mb-2" style={{ color: C.textDim }}>Série {i + 1}</p>
+          <div className="flex gap-3 mb-3">
+            <div className="flex-1">
+              <label className="text-[10px] font-semibold" style={{ color: C.textDim }}>CARGA (KG)</label>
+              <input type="number" inputMode="decimal" disabled={s.done} value={s.load} onChange={(e) => updateSetField(exIndex, i, "load", e.target.value)}
+                className="w-full mt-1 rounded-xl px-3 py-2.5 ft-display text-xl font-bold outline-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} placeholder="0" />
+            </div>
+            <div className="flex-1">
+              <label className="text-[10px] font-semibold" style={{ color: C.textDim }}>REPETIÇÕES</label>
+              <input type="number" inputMode="numeric" disabled={s.done} value={s.reps} onChange={(e) => updateSetField(exIndex, i, "reps", e.target.value)}
+                className="w-full mt-1 rounded-xl px-3 py-2.5 ft-display text-xl font-bold outline-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} placeholder="0" />
+            </div>
+          </div>
+          {!s.done ? (
+            <Button variant="secondary" className="w-full !py-2.5" onClick={() => handleMark(i)} disabled={!s.load || !s.reps} icon="check">MARCAR SÉRIE COMO FEITA</Button>
+          ) : (
+            <p className="text-center text-xs font-semibold flex items-center justify-center gap-1" style={{ color: C.teal }}><Icon name="check" size={14} /> Feita</p>
+          )}
+        </Card>
+      ))}
+      {restTimer && restTimer.seconds > 0 && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center" style={{ background: "rgba(15,17,21,0.92)" }}>
+          <div className="text-center ft-pop">
+            <p className="text-lg font-semibold mb-2" style={{ color: C.text }}>Hora de descansar 😮‍💨</p>
+            <p className="ft-display text-6xl font-extrabold mb-6" style={{ color: C.ember }}>{String(Math.floor(restTimer.seconds / 60)).padStart(2, "0")}:{String(restTimer.seconds % 60).padStart(2, "0")}</p>
+            <div className="flex gap-2 justify-center mb-3">
+              <Button variant="secondary" onClick={() => setRestTimer((r) => ({ ...r, seconds: r.seconds + 15 }))}>+15s</Button>
+              <Button variant="secondary" onClick={() => setRestTimer((r) => ({ ...r, seconds: r.seconds + 30 }))}>+30s</Button>
+            </div>
+            <button onClick={() => setRestTimer(null)} className="text-sm font-semibold" style={{ color: C.textDim }}>Pular descanso</button>
+          </div>
+        </div>
+      )}
+      {restTimer && restTimer.seconds <= 0 && (
+        <Card style={{ background: C.tealDim, border: `1px solid ${C.teal}55` }}><p className="text-sm font-semibold text-center" style={{ color: C.teal }}>Pronto! Próxima série 💪</p></Card>
+      )}
+      {exState.skipped && (
+        <Card style={{ background: C.surfaceHi }}><p className="text-sm" style={{ color: C.textDim }}>Exercício pulado{exState.skipReason ? `: ${exState.skipReason}` : "."}</p></Card>
+      )}
+      {allDone ? (
+        <div className="flex flex-col gap-3 ft-pop">
+          <Card style={{ background: C.emberDim, border: `1px solid ${C.ember}55` }}>
+            <p className="text-center font-bold" style={{ color: C.ember }}>{exState.skipped ? "Exercício pulado" : "Exercício concluído! 🔥"}</p>
+            {perfMsg && <p className="text-center text-sm mt-1" style={{ color: C.text }}>{perfMsg.text}</p>}
+          </Card>
+          <Button onClick={goNext} icon={isLastExercise ? "check" : "arrow-right"} className="w-full">{isLastExercise ? "FINALIZAR TREINO" : "PRÓXIMO EXERCÍCIO"}</Button>
+        </div>
+      ) : (
+        !showSkip ? (
+          <button onClick={() => setShowSkip(true)} className="text-xs font-semibold self-center" style={{ color: C.textDim }}>Pular exercício</button>
+        ) : (
+          <Card>
+            <p className="text-xs font-semibold mb-2" style={{ color: C.textDim }}>Motivo (opcional)</p>
+            <input value={skipReason} onChange={(e) => setSkipReason(e.target.value)} placeholder="Ex: equipamento ocupado, dor..." className="w-full rounded-xl px-3 py-2 text-sm mb-2 outline-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} />
+            <div className="flex gap-2">
+              <Button variant="secondary" className="flex-1" onClick={() => setShowSkip(false)}>Cancelar</Button>
+              <Button variant="primary" className="flex-1" onClick={() => { skipExercise(exIndex, skipReason); setShowSkip(false); }}>Confirmar</Button>
+            </div>
+          </Card>
+        )
+      )}
+    </div>
+  );
+}
+
+function SessionComplete({ activeSession, finishSession, goHome, setTab }) {
+  const w = WORKOUTS[activeSession.workoutType];
+  const [cardio, setCardio] = useState(activeSession.cardioMin || "");
+  const finalized = activeSession.status === "completed";
+  const totalSets = activeSession.exercises.reduce((a, e) => a + e.sets.filter((s) => s.done).length, 0);
+  const plannedSets = activeSession.exercises.reduce((a, e) => a + e.sets.length, 0);
+  const exercisesDone = activeSession.exercises.filter((e) => e.skipped || e.sets.every((s) => s.done)).length;
+  const durationMin = finalized ? Math.round((new Date(activeSession.endTime) - new Date(activeSession.startTime)) / 60000) : null;
+
+  if (!finalized) {
+    return (
+      <div className="flex flex-col gap-4 items-center text-center pt-6">
+        <p className="text-5xl">🎉</p>
+        <h1 className="ft-display text-3xl font-extrabold" style={{ color: C.text }}>Quase lá!</h1>
+        <p className="text-sm" style={{ color: C.textDim }}>Registre o cardio (opcional) para finalizar o treino.</p>
+        <Card className="w-full">
+          <label className="text-xs font-semibold" style={{ color: C.textDim }}>{w.cardio}</label>
+          <input type="number" inputMode="numeric" value={cardio} onChange={(e) => setCardio(e.target.value)} placeholder="Minutos de cardio"
+            className="w-full mt-2 rounded-xl px-3 py-2.5 ft-display text-xl font-bold outline-none text-center" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} />
+        </Card>
+        <Button className="w-full" icon="check" onClick={() => finishSession(cardio)}>FINALIZAR</Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4 items-center text-center pt-4 ft-pop">
+      <p className="text-5xl">🎉</p>
+      <h1 className="ft-display text-3xl font-extrabold" style={{ color: C.text }}>TREINO CONCLUÍDO!</h1>
+      <p className="text-sm" style={{ color: C.textDim }}>Treino {w.id} — {w.subtitle}</p>
+      <div className="grid grid-cols-2 gap-3 w-full">
+        <Card className="!py-4"><p className="ft-display text-2xl font-extrabold" style={{ color: C.text }}>{durationMin}<span className="text-sm"> min</span></p><p className="text-xs" style={{ color: C.textDim }}>Tempo</p></Card>
+        <Card className="!py-4"><p className="ft-display text-2xl font-extrabold" style={{ color: C.text }}>{exercisesDone}/{w.exercises.length}</p><p className="text-xs" style={{ color: C.textDim }}>Exercícios</p></Card>
+        <Card className="!py-4"><p className="ft-display text-2xl font-extrabold" style={{ color: C.text }}>{totalSets}/{plannedSets}</p><p className="text-xs" style={{ color: C.textDim }}>Séries</p></Card>
+        <Card className="!py-4"><p className="ft-display text-2xl font-extrabold" style={{ color: C.text }}>{activeSession.cardioMin || 0}<span className="text-sm"> min</span></p><p className="text-xs" style={{ color: C.textDim }}>Cardio</p></Card>
+      </div>
+      <Card style={{ background: C.tealDim, border: `1px solid ${C.teal}55` }} className="w-full">
+        <p className="text-sm font-medium" style={{ color: C.teal }}>Mais um treino concluído. A consistência está construindo seu resultado. 💪</p>
+      </Card>
+      <div className="flex flex-col gap-2 w-full">
+        <Button className="w-full" onClick={() => { goHome(); setTab("profile"); }}>Registrar check-in semanal</Button>
+        <Button variant="secondary" className="w-full" onClick={goHome}>Voltar para início</Button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* PROGRESS SCREEN                                                      */
+/* ------------------------------------------------------------------ */
+const MEASURE_FIELDS = [
+  { key: "waist", label: "Cintura", icon: "📏" }, { key: "abdomen", label: "Abdômen", icon: "📏" },
+  { key: "chest", label: "Peito", icon: "📏" }, { key: "arm", label: "Braço", icon: "💪" }, { key: "thigh", label: "Coxa", icon: "🦵" },
+];
+const PERIODS = [{ id: "7", label: "7d" }, { id: "30", label: "30d" }, { id: "90", label: "3m" }, { id: "180", label: "6m" }, { id: "all", label: "Tudo" }];
+
+function ProgressScreen({ data, currentWeight, goalPct, addBodyEntry, addPhoto, setToast }) {
+  const [showAddWeight, setShowAddWeight] = useState(false);
+  const [showAddMeasure, setShowAddMeasure] = useState(false);
+  const [showAddPhoto, setShowAddPhoto] = useState(false);
+  const [period, setPeriod] = useState("30");
+
+  const filteredLog = useMemo(() => {
+    const sorted = [...data.bodyLog].sort((a, b) => a.date.localeCompare(b.date));
+    if (period === "all") return sorted;
+    const days = parseInt(period, 10);
+    const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - days);
+    return sorted.filter((b) => new Date(b.date + "T12:00:00") >= cutoff);
+  }, [data.bodyLog, period]);
+
+  const weightChartData = filteredLog.filter((b) => b.weight != null).map((b) => ({ date: fmtShort(b.date), weight: b.weight }));
+  const firstWithField = (key) => data.bodyLog.find((b) => b[key] != null);
+  const lastWithField = (key) => [...data.bodyLog].reverse().find((b) => b[key] != null);
+  const lost = (data.profile.startWeight - currentWeight).toFixed(1);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <h1 className="ft-display text-3xl font-extrabold" style={{ color: C.text }}>Meu Progresso 📈</h1>
+      <div className="grid grid-cols-2 gap-3">
+        <Card className="!py-4"><p className="ft-display text-2xl font-extrabold" style={{ color: C.text }}>{currentWeight} kg</p><p className="text-xs" style={{ color: C.textDim }}>Peso atual</p></Card>
+        <Card className="!py-4"><p className="ft-display text-2xl font-extrabold" style={{ color: C.text }}>{data.profile.startWeight} kg</p><p className="text-xs" style={{ color: C.textDim }}>Peso inicial</p></Card>
+        <Card className="!py-4"><p className="ft-display text-2xl font-extrabold" style={{ color: C.teal }}>{lost > 0 ? `-${lost}` : lost} kg</p><p className="text-xs" style={{ color: C.textDim }}>Perdido</p></Card>
+        <Card className="!py-4"><p className="ft-display text-2xl font-extrabold" style={{ color: C.ember }}>{goalPct.toFixed(0)}%</p><p className="text-xs" style={{ color: C.textDim }}>Do objetivo</p></Card>
+      </div>
+      <Card>
+        <div className="flex items-center justify-between mb-3">
+          <p className="text-xs font-bold uppercase" style={{ color: C.textDim }}>📉 Evolução do peso</p>
+          <button onClick={() => setShowAddWeight(true)} className="flex items-center gap-1 text-xs font-bold" style={{ color: C.ember }}><Icon name="plus" size={14} /> Registrar</button>
+        </div>
+        <div className="flex gap-1.5 mb-3">
+          {PERIODS.map((p) => (
+            <button key={p.id} onClick={() => setPeriod(p.id)} className="text-[11px] font-semibold px-2.5 py-1 rounded-full" style={{ background: period === p.id ? C.ember : C.surfaceHi, color: period === p.id ? "#0F1115" : C.textDim }}>{p.label}</button>
+          ))}
+        </div>
+        {weightChartData.length >= 2 ? <SimpleLineChart data={weightChartData} /> : <EmptyState iconName="trending-up" title="Sem dados suficientes" sub="Registre pelo menos 2 pesagens para ver o gráfico." />}
+        <p className="text-xs mt-2 text-center" style={{ color: C.textDim }}>Observe a tendência da média semanal, não pesagens isoladas.</p>
+      </Card>
+      <Card>
+        <div className="flex items-center justify-between mb-3">
+          <p className="text-xs font-bold uppercase" style={{ color: C.textDim }}>📏 Medidas corporais</p>
+          <button onClick={() => setShowAddMeasure(true)} className="flex items-center gap-1 text-xs font-bold" style={{ color: C.ember }}><Icon name="plus" size={14} /> Registrar</button>
+        </div>
+        <div className="flex flex-col gap-2">
+          {MEASURE_FIELDS.map((f) => {
+            const first = firstWithField(f.key); const last = lastWithField(f.key);
+            if (!first) return null;
+            const diff = last[f.key] - first[f.key];
+            return (
+              <div key={f.key} className="flex items-center justify-between rounded-xl px-3 py-2.5" style={{ background: C.surfaceHi }}>
+                <span className="text-sm" style={{ color: C.text }}>{f.icon} {f.label}</span>
+                <div className="text-right">
+                  <span className="text-sm font-semibold" style={{ color: C.text }}>{last[f.key]} cm</span>
+                  <span className="text-xs ml-2 font-semibold" style={{ color: diff <= 0 ? C.teal : C.amber }}>{diff > 0 ? "+" : ""}{diff.toFixed(1)} cm</span>
+                </div>
+              </div>
+            );
+          })}
+          {!firstWithField("waist") && !firstWithField("chest") && <EmptyState iconName="calendar" title="Nenhuma medida ainda" sub="Toque em Registrar para começar." />}
+        </div>
+      </Card>
+      <Card>
+        <div className="flex items-center justify-between mb-3">
+          <p className="text-xs font-bold uppercase" style={{ color: C.textDim }}>📸 Fotos de evolução</p>
+          <button onClick={() => setShowAddPhoto(true)} className="flex items-center gap-1 text-xs font-bold" style={{ color: C.ember }}><Icon name="plus" size={14} /> Adicionar</button>
+        </div>
+        {data.photos.length > 0 ? (
+          <div className="grid grid-cols-3 gap-2">
+            {[...data.photos].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 9).map((p, i) => (
+              <div key={i} className="rounded-xl overflow-hidden relative" style={{ aspectRatio: "3/4", background: C.surfaceHi }}>
+                {p.image ? <img src={p.image} alt={p.category} className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center"><Icon name="camera" size={20} color={C.textDim} /></div>}
+                <div className="absolute bottom-0 inset-x-0 px-1.5 py-1 text-[9px] font-semibold" style={{ background: "rgba(0,0,0,0.6)", color: "#fff" }}>{fmtShort(p.date)}</div>
+              </div>
+            ))}
+          </div>
+        ) : <EmptyState iconName="camera" title="Nenhuma foto ainda" sub="Registre fotos para comparar sua evolução." />}
+      </Card>
+      {showAddWeight && <AddWeightModal onClose={() => setShowAddWeight(false)} addBodyEntry={addBodyEntry} setToast={setToast} />}
+      {showAddMeasure && <AddMeasureModal onClose={() => setShowAddMeasure(false)} addBodyEntry={addBodyEntry} setToast={setToast} />}
+      {showAddPhoto && <AddPhotoModal onClose={() => setShowAddPhoto(false)} addPhoto={addPhoto} setToast={setToast} />}
+    </div>
+  );
+}
+
+function AddWeightModal({ onClose, addBodyEntry, setToast }) {
+  const [date, setDate] = useState(todayISO());
+  const [weight, setWeight] = useState("");
+  const [note, setNote] = useState("");
+  return (
+    <Modal title="Registrar peso" onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        <div><label className="text-xs font-semibold" style={{ color: C.textDim }}>DATA</label>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full mt-1 rounded-xl px-3 py-2.5 outline-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} /></div>
+        <div><label className="text-xs font-semibold" style={{ color: C.textDim }}>PESO (KG)</label>
+          <input type="number" inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="Ex: 121.5" className="w-full mt-1 rounded-xl px-3 py-2.5 ft-display text-xl font-bold outline-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} /></div>
+        <div><label className="text-xs font-semibold" style={{ color: C.textDim }}>OBSERVAÇÃO (OPCIONAL)</label>
+          <input value={note} onChange={(e) => setNote(e.target.value)} className="w-full mt-1 rounded-xl px-3 py-2.5 outline-none text-sm" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} /></div>
+        <Button className="w-full mt-2" disabled={!weight} onClick={() => { addBodyEntry({ date, weight: parseFloat(weight), note }); setToast("Peso registrado ✅"); onClose(); }}>Salvar</Button>
+      </div>
+    </Modal>
+  );
+}
+
+function AddMeasureModal({ onClose, addBodyEntry, setToast }) {
+  const [date, setDate] = useState(todayISO());
+  const [vals, setVals] = useState({});
+  return (
+    <Modal title="Registrar medidas" onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        <div><label className="text-xs font-semibold" style={{ color: C.textDim }}>DATA</label>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full mt-1 rounded-xl px-3 py-2.5 outline-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} /></div>
+        {MEASURE_FIELDS.map((f) => (
+          <div key={f.key}><label className="text-xs font-semibold" style={{ color: C.textDim }}>{f.icon} {f.label.toUpperCase()} (CM)</label>
+            <input type="number" inputMode="decimal" value={vals[f.key] || ""} onChange={(e) => setVals((v) => ({ ...v, [f.key]: e.target.value }))} className="w-full mt-1 rounded-xl px-3 py-2.5 outline-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} /></div>
+        ))}
+        <Button className="w-full mt-2" onClick={() => {
+          const entry = { date }; Object.entries(vals).forEach(([k, v]) => { if (v) entry[k] = parseFloat(v); });
+          addBodyEntry(entry); setToast("Medidas registradas ✅"); onClose();
+        }}>Salvar</Button>
+      </div>
+    </Modal>
+  );
+}
+
+function AddPhotoModal({ onClose, addPhoto, setToast }) {
+  const [date, setDate] = useState(todayISO());
+  const [category, setCategory] = useState("Frente");
+  const [image, setImage] = useState(null);
+  const fileRef = useRef(null);
+
+  async function handleFile(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    try { const dataUrl = await resizeImage(file, 480); setImage(dataUrl); }
+    catch (err) { setToast("Não foi possível carregar a imagem."); }
+  }
+
+  return (
+    <Modal title="Adicionar foto" onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        <button onClick={() => fileRef.current && fileRef.current.click()} className="w-full rounded-2xl flex items-center justify-center" style={{ height: 180, background: C.surfaceHi, border: `1px dashed ${C.border}`, overflow: "hidden" }}>
+          {image ? <img src={image} alt="preview" className="w-full h-full object-cover" /> : <div className="flex flex-col items-center gap-2"><Icon name="camera" size={26} color={C.textDim} /><span className="text-xs" style={{ color: C.textDim }}>Toque para escolher uma foto</span></div>}
+        </button>
+        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+        <div><label className="text-xs font-semibold" style={{ color: C.textDim }}>DATA</label>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full mt-1 rounded-xl px-3 py-2.5 outline-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} /></div>
+        <div><label className="text-xs font-semibold" style={{ color: C.textDim }}>ÂNGULO</label>
+          <div className="flex gap-2 mt-1">
+            {["Frente", "Lateral", "Costas"].map((c) => (
+              <button key={c} onClick={() => setCategory(c)} className="flex-1 text-sm font-semibold rounded-xl py-2" style={{ background: category === c ? C.ember : C.surfaceHi, color: category === c ? "#0F1115" : C.textDim }}>{c}</button>
+            ))}
+          </div>
+        </div>
+        <Button className="w-full mt-2" disabled={!image} onClick={() => { addPhoto({ date, category, image }); setToast("Foto adicionada 📸"); onClose(); }}>Salvar</Button>
+      </div>
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* HISTORY SCREEN                                                       */
+/* ------------------------------------------------------------------ */
+function HistoryScreen({ sessions }) {
+  const [expanded, setExpanded] = useState(null);
+  const [viewMonth, setViewMonth] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const completed = useMemo(() => [...sessions].filter((s) => s.status === "completed").sort((a, b) => b.date.localeCompare(a.date)), [sessions]);
+  const byDate = useMemo(() => { const m = {}; completed.forEach((s) => { m[s.date] = s; }); return m; }, [completed]);
+  const cells = monthMatrix(viewMonth.y, viewMonth.m);
+  const monthLabel = new Date(viewMonth.y, viewMonth.m, 1).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+
+  return (
+    <div className="flex flex-col gap-4">
+      <h1 className="ft-display text-3xl font-extrabold" style={{ color: C.text }}>Histórico 📊</h1>
+      <Card>
+        <div className="flex items-center justify-between mb-3">
+          <button onClick={() => setViewMonth((v) => v.m === 0 ? { y: v.y - 1, m: 11 } : { y: v.y, m: v.m - 1 })}><Icon name="chevron-left" size={16} color={C.textDim} /></button>
+          <p className="text-sm font-bold capitalize" style={{ color: C.text }}>{monthLabel}</p>
+          <button onClick={() => setViewMonth((v) => v.m === 11 ? { y: v.y + 1, m: 0 } : { y: v.y, m: v.m + 1 })}><Icon name="chevron-right" size={16} color={C.textDim} /></button>
+        </div>
+        <div className="grid grid-cols-7 gap-1 mb-1">
+          {["S", "T", "Q", "Q", "S", "S", "D"].map((d, i) => <div key={i} className="text-center text-[10px] font-bold" style={{ color: C.textDim }}>{d}</div>)}
+        </div>
+        <div className="grid grid-cols-7 gap-1">
+          {cells.map((day, i) => {
+            if (!day) return <div key={i} />;
+            const iso = `${viewMonth.y}-${String(viewMonth.m + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+            const s = byDate[iso];
+            return (
+              <button key={i} onClick={() => s && setExpanded(s.id)} className="aspect-square rounded-lg flex items-center justify-center text-[11px] font-semibold"
+                style={{ background: s ? C.tealDim : "transparent", color: s ? C.teal : C.textDim, border: s ? `1px solid ${C.teal}55` : "1px solid transparent" }}>{day}</button>
+            );
+          })}
+        </div>
+      </Card>
+      <div className="flex flex-col gap-2">
+        {completed.length === 0 && <EmptyState iconName="history" title="Nenhum treino concluído ainda" sub="Seu histórico aparecerá aqui." />}
+        {completed.map((s) => {
+          const w = WORKOUTS[s.workoutType];
+          const isOpen = expanded === s.id;
+          const durationMin = Math.round((new Date(s.endTime) - new Date(s.startTime)) / 60000);
+          const totalSets = s.exercises.reduce((a, e) => a + e.sets.filter((x) => x.done).length, 0);
+          return (
+            <Card key={s.id} className="!p-4">
+              <button className="w-full flex items-center justify-between" onClick={() => setExpanded(isOpen ? null : s.id)}>
+                <div className="text-left">
+                  <p className="text-xs font-bold" style={{ color: C.textDim }}>{fmtShort(s.date)}</p>
+                  <p className="text-sm font-bold" style={{ color: C.text }}>Treino {s.workoutType} ✓</p>
+                  <p className="text-xs" style={{ color: C.textDim }}>{durationMin} min · {w.exercises.length} exercícios · {totalSets} séries</p>
+                </div>
+                <Icon name="chevron-right" size={16} color={C.textDim} />
+              </button>
+              {isOpen && (
+                <div className="mt-3 pt-3 flex flex-col gap-2" style={{ borderTop: `1px solid ${C.border}` }}>
+                  {s.exercises.map((e, i) => {
+                    const t = w.exercises[i];
+                    return (
+                      <div key={e.exerciseId} className="flex justify-between text-xs">
+                        <span style={{ color: C.text }}>{t.name}</span>
+                        <span style={{ color: C.textDim }}>{e.skipped ? "Pulado" : e.sets.map((x) => `${x.load || 0}×${x.reps || 0}`).join(" / ")}</span>
+                      </div>
+                    );
+                  })}
+                  {s.cardioMin && <p className="text-xs mt-1" style={{ color: C.textDim }}>Cardio: {s.cardioMin} min</p>}
+                </div>
+              )}
+            </Card>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* PROFILE SCREEN                                                       */
+/* ------------------------------------------------------------------ */
+function ProfileScreen({ profile, updateProfile, currentWeight, weekCount, completedSessions, checkins, addCheckin, setToast, fullData, restoreBackup }) {
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState(profile);
+  const [showCheckin, setShowCheckin] = useState(false);
+  const importRef = useRef(null);
+
+  useEffect(() => setForm(profile), [profile]);
+
+  function handleImport(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const obj = JSON.parse(reader.result);
+        if (window.confirm("Isso vai substituir todos os dados atuais pelo backup importado. Continuar?")) {
+          restoreBackup(obj); setToast("Backup restaurado ✅");
+        }
+      } catch (err) { setToast("Arquivo de backup inválido."); }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <h1 className="ft-display text-3xl font-extrabold" style={{ color: C.text }}>Perfil 👤</h1>
+      <Card>
+        <div className="flex items-center justify-between mb-3">
+          <p className="text-xs font-bold uppercase" style={{ color: C.textDim }}>Objetivos</p>
+          <button onClick={() => setEditing(!editing)} style={{ color: C.ember }}><Icon name="edit" size={16} /></button>
+        </div>
+        {!editing ? (
+          <div className="flex flex-col gap-2">
+            <Row label="Nome" value={profile.name || "—"} />
+            <Row label="Peso inicial" value={`${profile.startWeight} kg`} />
+            <Row label="Peso atual" value={`${currentWeight} kg`} />
+            <Row label="Meta" value={`${profile.goalWeight} kg`} />
+            <Row label="Início" value={fmtBR(profile.startDate)} />
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <div><label className="text-xs font-semibold" style={{ color: C.textDim }}>NOME</label>
+              <input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="w-full mt-1 rounded-xl px-3 py-2.5 outline-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} /></div>
+            <div><label className="text-xs font-semibold" style={{ color: C.textDim }}>PESO INICIAL (KG)</label>
+              <input type="number" value={form.startWeight} onChange={(e) => setForm((f) => ({ ...f, startWeight: parseFloat(e.target.value) || 0 }))} className="w-full mt-1 rounded-xl px-3 py-2.5 outline-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} /></div>
+            <div><label className="text-xs font-semibold" style={{ color: C.textDim }}>META (KG)</label>
+              <input type="number" value={form.goalWeight} onChange={(e) => setForm((f) => ({ ...f, goalWeight: parseFloat(e.target.value) || 0 }))} className="w-full mt-1 rounded-xl px-3 py-2.5 outline-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} /></div>
+            <Button onClick={() => { updateProfile(form); setEditing(false); setToast("Perfil atualizado ✅"); }}>Salvar</Button>
+          </div>
+        )}
+      </Card>
+      <Card>
+        <p className="text-xs font-bold uppercase mb-3" style={{ color: C.textDim }}>Metas intermediárias 🎯</p>
+        <div className="flex flex-col gap-2">
+          {INTERMEDIATE_GOALS.map((g) => {
+            const reached = currentWeight <= g;
+            return (
+              <div key={g} className="flex items-center gap-3">
+                <div className="w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: reached ? C.teal : C.surfaceHi }}>{reached && <Icon name="check" size={14} color="#0F1115" />}</div>
+                <p className="text-sm" style={{ color: reached ? C.teal : C.textDim, fontWeight: reached ? 700 : 500 }}>{g} kg {g === 100 && "🎯"}</p>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+      <Card>
+        <p className="text-xs font-bold uppercase mb-2" style={{ color: C.textDim }}>Check-in semanal</p>
+        <p className="text-sm mb-3" style={{ color: C.textDim }}>Esta semana: {weekCount}/3 treinos.</p>
+        <Button variant="secondary" className="w-full" onClick={() => setShowCheckin(true)}>Fazer check-in desta semana</Button>
+        {checkins.length > 0 && (
+          <div className="mt-3 flex flex-col gap-2">
+            {[...checkins].reverse().slice(0, 3).map((c, i) => (
+              <div key={i} className="rounded-xl px-3 py-2 text-xs" style={{ background: C.surfaceHi, color: C.textDim }}>
+                <span className="font-semibold" style={{ color: C.text }}>{fmtBR(c.date)}</span> · Energia {c.energy}/10 · Sono {c.sleep}/10
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+      <Card>
+        <p className="text-xs font-bold uppercase mb-2" style={{ color: C.textDim }}>🥗 Hábitos</p>
+        <div className="flex flex-col gap-1.5 text-sm" style={{ color: C.text }}>
+          <p>🥩 Proteína nas principais refeições.</p><p>🥗 Verduras e legumes.</p>
+          <p>🍚 Carboidratos podem fazer parte da alimentação.</p><p>💧 Hidratação ao longo do dia.</p>
+        </div>
+        <p className="text-xs mt-3 font-semibold" style={{ color: C.ember }}>Seu objetivo é consistência, não perfeição.</p>
+      </Card>
+      <Card style={{ background: `${C.danger}12`, border: `1px solid ${C.danger}44` }}>
+        <p className="text-xs font-bold uppercase mb-2" style={{ color: C.danger }}>⚠️ Sinais de alerta</p>
+        <p className="text-sm" style={{ color: C.text }}>Dor no peito, falta de ar desproporcional, tontura importante, desmaio, palpitações incomuns ou dor aguda durante um movimento exigem interrupção imediata do exercício e avaliação médica adequada.</p>
+        <p className="text-xs mt-2" style={{ color: C.textDim }}>Este aplicativo não realiza diagnóstico médico.</p>
+      </Card>
+      <Card>
+        <p className="text-xs font-bold uppercase mb-2" style={{ color: C.textDim }}>💾 Backup dos dados</p>
+        <p className="text-xs mb-3" style={{ color: C.textDim }}>Seus dados ficam salvos neste navegador/dispositivo. Exporte um backup de vez em quando para não correr risco de perder seu histórico.</p>
+        <div className="flex gap-2">
+          <Button variant="secondary" className="flex-1" icon="download" onClick={() => downloadJSON(fullData, `fittrack-backup-${todayISO()}.json`)}>Exportar</Button>
+          <Button variant="secondary" className="flex-1" icon="upload" onClick={() => importRef.current && importRef.current.click()}>Importar</Button>
+        </div>
+        <input ref={importRef} type="file" accept="application/json" className="hidden" onChange={handleImport} />
+      </Card>
+      {showCheckin && <CheckinModal onClose={() => setShowCheckin(false)} addCheckin={addCheckin} weekCount={weekCount} setToast={setToast} />}
+    </div>
+  );
+}
+
+function Row({ label, value }) {
+  return (
+    <div className="flex justify-between items-center rounded-xl px-3 py-2.5" style={{ background: C.surfaceHi }}>
+      <span className="text-xs" style={{ color: C.textDim }}>{label}</span>
+      <span className="text-sm font-semibold" style={{ color: C.text }}>{value}</span>
+    </div>
+  );
+}
+
+function CheckinModal({ onClose, addCheckin, weekCount, setToast }) {
+  const [form, setForm] = useState({ weight: "", steps: "", workouts: weekCount, energy: 5, sleep: 5, hunger: 5, pain: "Não", notes: "" });
+  function Slider({ label, field, iconName }) {
+    return (
+      <div>
+        <label className="text-xs font-semibold flex items-center gap-1" style={{ color: C.textDim }}><Icon name={iconName} size={12} /> {label.toUpperCase()}: {form[field]}/10</label>
+        <input type="range" min="0" max="10" value={form[field]} onChange={(e) => setForm((f) => ({ ...f, [field]: parseInt(e.target.value, 10) }))} className="w-full mt-2" style={{ accentColor: C.ember }} />
+      </div>
+    );
+  }
+  return (
+    <Modal title="Check-in semanal" onClose={onClose}>
+      <div className="flex flex-col gap-4">
+        <div className="flex gap-3">
+          <div className="flex-1"><label className="text-xs font-semibold" style={{ color: C.textDim }}>PESO MÉDIO</label>
+            <input type="number" value={form.weight} onChange={(e) => setForm((f) => ({ ...f, weight: e.target.value }))} className="w-full mt-1 rounded-xl px-3 py-2.5 outline-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} /></div>
+          <div className="flex-1"><label className="text-xs font-semibold" style={{ color: C.textDim }}>PASSOS MÉDIOS</label>
+            <input type="number" value={form.steps} onChange={(e) => setForm((f) => ({ ...f, steps: e.target.value }))} className="w-full mt-1 rounded-xl px-3 py-2.5 outline-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} /></div>
+        </div>
+        <Slider label="Energia" field="energy" iconName="zap" />
+        <Slider label="Sono" field="sleep" iconName="moon" />
+        <Slider label="Fome" field="hunger" iconName="flame" />
+        <div><label className="text-xs font-semibold" style={{ color: C.textDim }}>DORES?</label>
+          <div className="flex gap-2 mt-1">
+            {["Não", "Sim"].map((v) => (
+              <button key={v} onClick={() => setForm((f) => ({ ...f, pain: v }))} className="flex-1 text-sm font-semibold rounded-xl py-2" style={{ background: form.pain === v ? C.ember : C.surfaceHi, color: form.pain === v ? "#0F1115" : C.textDim }}>{v}</button>
+            ))}
+          </div>
+        </div>
+        <div><label className="text-xs font-semibold" style={{ color: C.textDim }}>OBSERVAÇÕES</label>
+          <textarea value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} rows={2} className="w-full mt-1 rounded-xl px-3 py-2.5 outline-none text-sm resize-none" style={{ background: C.surfaceHi, color: C.text, border: `1px solid ${C.border}` }} /></div>
+        <Button onClick={() => { addCheckin({ date: todayISO(), ...form }); setToast(`Esta semana você realizou ${weekCount} de 3 treinos ✅`); onClose(); }}>Salvar check-in</Button>
+      </div>
+    </Modal>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(<App />);
+</script>
+</body>
+</html>
